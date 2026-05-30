@@ -88,6 +88,7 @@ resource "azurerm_storage_account_queue_properties" "this" {
 # ── Containers ──────────────────────────────────────────────────────────────
 
 resource "azurerm_storage_container" "this" {
+  # checkov:skip=CKV2_AZURE_21:Blob read/write/delete logging is captured via Azure Monitor diagnostic settings (azurerm_monitor_diagnostic_setting.blob). Classic Storage Analytics logging was removed in azurerm 4.x.
   for_each              = var.containers
   name                  = each.key
   storage_account_id    = azurerm_storage_account.this.id
