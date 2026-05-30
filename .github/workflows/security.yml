@@ -208,7 +208,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.check.outputs.found == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build image (load only, no push)
         if: steps.check.outputs.found == 'true'
