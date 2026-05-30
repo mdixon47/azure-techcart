@@ -26,7 +26,8 @@ terraform {
   }
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Remote state backend (commented out until bootstrap storage exists).
+  # Remote state backend — all values supplied at init time via -backend-config
+  # flags in CI (terraform.yml secrets) or a local override file.
   #
   # Bootstrap steps (run ONCE per subscription, outside Terraform):
   #   az group create -n tc-tfstate-rg -l eastus
@@ -35,13 +36,14 @@ terraform {
   #       --allow-blob-public-access false --min-tls-version TLS1_2
   #   az storage container create -n tfstate --account-name tctfstate<unique>
   #
-  # Then uncomment and fill in the storage_account_name below.
+  # Then set the following GitHub secrets on the repository:
+  #   TF_BACKEND_RESOURCE_GROUP   → tc-tfstate-rg
+  #   TF_BACKEND_STORAGE_ACCOUNT  → tctfstate<unique>
+  #   TF_BACKEND_CONTAINER        → tfstate
   # ───────────────────────────────────────────────────────────────────────────
-  # backend "azurerm" {
-  #   resource_group_name  = "tc-tfstate-rg"
-  #   storage_account_name = "tctfstate<unique>"
-  #   container_name       = "tfstate"
-  #   key                  = "techcart.tfstate"
-  #   use_azuread_auth     = true
-  # }
+  backend "azurerm" {
+    use_azuread_auth = true
+    # resource_group_name, storage_account_name, container_name, and key are
+    # injected by terraform init -backend-config in CI (terraform.yml).
+  }
 }
