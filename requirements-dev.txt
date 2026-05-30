@@ -12,7 +12,7 @@ pytest-cov==5.0.0
 ruff==0.6.9
 
 # Security — SAST
-bandit[toml]==1.7.9
+bandit[toml]==1.9.4
 
 # Security — SCA (CVE scanning)
 pip-audit==2.7.3
