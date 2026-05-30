@@ -1,0 +1,20 @@
+# Terraform state and caches
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+crash.log
+crash.*.log
+
+# Plan output
+*.tfplan
+plan.out
+tfplan
+
+# Local overrides (never commit secrets)
+*.auto.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json

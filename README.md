@@ -14,6 +14,7 @@ enterprise-grade security controls and a full **DevSecOps** pipeline.
 - [Overview](#overview)
 - [Security architecture](#security-architecture)
 - [Project layout](#project-layout)
+- [Infrastructure (Terraform)](#infrastructure-terraform)
 - [DevSecOps pipeline](#devsecops-pipeline)
 - [Getting started](#getting-started)
 - [Testing](#testing)
@@ -93,8 +94,14 @@ techcart/
 │   └── disable_anonymous_access.py
 ├── tests/                     # pytest suite (15 tests)
 │   └── test_blob_service.py
+├── infra/                     # Terraform — Azure infrastructure
+│   ├── main.tf                # Root composition (wires modules)
+│   ├── variables.tf           # Typed inputs with validation
+│   ├── environments/          # dev.tfvars, prod.tfvars
+│   └── modules/               # network, storage, identity, rbac, keyvault, monitoring
 ├── docs/
-│   └── DEVSECOPS_CHANGES.md   # detailed change log
+│   ├── DEVSECOPS_CHANGES.md   # DevSecOps change log
+│   └── TERRAFORM.md           # Infrastructure documentation
 ├── .github/
 │   ├── dependabot.yml         # pip + actions + docker
 │   └── workflows/
@@ -106,6 +113,49 @@ techcart/
 ├── requirements.txt           # runtime only
 └── requirements-dev.txt       # dev + security tooling
 ```
+
+---
+
+## Infrastructure (Terraform)
+
+The `infra/` directory holds the Terraform configuration that provisions the
+Azure resources the application depends on. The layout is modular so each
+concern can evolve independently.
+
+### Modules
+
+| Module | Purpose |
+|---|---|
+| `network` | VNet, NSG, private-endpoint + app subnets, private DNS zones |
+| `storage` | Hardened storage account, containers, blob private endpoint, queue logging |
+| `identity` | User-assigned managed identities for `api-server`, `upload-worker`, `cdn-reader` |
+| `rbac` | Role assignments enforcing the [RBAC table](#rbac--principle-of-least-privilege) |
+| `keyvault` | RBAC-mode Key Vault, purge protection, private endpoint |
+| `monitoring` | Log Analytics workspace + diagnostic settings on every resource |
+
+### Security defaults
+
+- `shared_access_key_enabled = false` — AAD/managed-identity auth only
+- `public_network_access_enabled = false` — traffic flows through private endpoints
+- `infrastructure_encryption_enabled = true`, `min_tls_version = TLS1_2`
+- Soft-delete + versioning + change feed on blobs
+- Key Vault purge protection always on (90-day retention in prod)
+
+### Quick start
+
+```bash
+cd infra
+az login
+terraform init
+terraform plan  -var-file=environments/dev.tfvars
+terraform apply -var-file=environments/dev.tfvars
+```
+
+The outputs (`storage_account_name`, `api_identity_client_id`, `key_vault_uri`,
+…) feed directly into the application's environment variables.
+
+Full module reference, variable tables, and operational runbooks live in
+[`docs/TERRAFORM.md`](docs/TERRAFORM.md).
 
 ---
 
@@ -232,6 +282,15 @@ For the full history of DevSecOps additions, bug fixes, and code-review
 findings, see [`docs/DEVSECOPS_CHANGES.md`](docs/DEVSECOPS_CHANGES.md).
 
 ### Highlights
+
+#### Infrastructure as Code added
+- Modular Terraform stack (6 modules) provisioning the full Azure footprint:
+  network, storage, identity, RBAC, Key Vault, monitoring
+- Private endpoints + private DNS for blob and Key Vault
+- Per-environment tfvars (`dev`, `prod`) with replication, retention,
+  and admin object IDs tuned per environment
+- Validates clean against `terraform validate` and Checkov (20 passed, 0 failed)
+- Full documentation in [`docs/TERRAFORM.md`](docs/TERRAFORM.md)
 
 #### DevSecOps tooling added
 - 9 new configuration files spanning CI, security gates, Dependabot,
