@@ -5,7 +5,7 @@
 
 # Test
 pytest==8.2.2
-pytest-mock==3.14.0
+pytest-mock==3.15.1
 pytest-cov==5.0.0
 
 # Lint / format
