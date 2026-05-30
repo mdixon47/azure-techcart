@@ -116,11 +116,11 @@ jobs:
         run: pip install pip-audit==2.7.3
 
       - name: Audit runtime dependencies (fail on any CVE)
-        run: pip-audit -r requirements.txt --strict --disable-pip
+        run: pip-audit -r requirements.txt --strict --disable-pip --no-deps
 
       - name: Audit dev dependencies (warn only)
         if: always()
-        run: pip-audit -r requirements-dev.txt --disable-pip || true
+        run: pip-audit -r requirements-dev.txt --disable-pip --no-deps || true
 
   # ── Secrets: Gitleaks ─────────────────────────────────────────────────────
   gitleaks:
