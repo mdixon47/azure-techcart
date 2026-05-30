@@ -212,7 +212,7 @@ jobs:
 
       - name: Build image (load only, no push)
         if: steps.check.outputs.found == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           load: true
