@@ -173,18 +173,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Run Trivy filesystem scan (table — visible in logs)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,secret,misconfig
-          severity: HIGH,CRITICAL
-          exit-code: "0"
-          ignore-unfixed: true
-          format: table
-
-      - name: Run Trivy filesystem scan (SARIF — for Code Scanning)
+      - name: Run Trivy filesystem scan (table — security gate)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -192,6 +181,18 @@ jobs:
           scanners: vuln,secret,misconfig
           severity: HIGH,CRITICAL
           exit-code: "1"
+          ignore-unfixed: true
+          format: table
+
+      - name: Run Trivy filesystem scan (SARIF — for Code Scanning)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "0"
           ignore-unfixed: true
           format: sarif
           output: trivy-fs.sarif
