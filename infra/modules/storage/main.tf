@@ -21,6 +21,8 @@ resource "random_string" "suffix" {
 resource "azurerm_storage_account" "this" {
   # checkov:skip=CKV_AZURE_206:Replication is set per-environment via tfvars (GZRS in prod, LRS in dev).
   # checkov:skip=CKV_AZURE_33:Queue logging is configured via azurerm_storage_account_queue_properties below.
+  # checkov:skip=CKV2_AZURE_1:Customer Managed Keys require a dedicated Key Vault key and are out of scope for this project's risk profile.
+  # checkov:skip=CKV2_AZURE_21:Blob read/write/delete logging is captured via Azure Monitor diagnostic settings on the blob service endpoint (azurerm_monitor_diagnostic_setting.blob). The classic Storage Analytics logging block was removed in azurerm 4.x.
   # Storage account names: lowercase, 3-24 chars, alphanumeric.
   name                = substr("${var.name_prefix}${random_string.suffix.result}", 0, 24)
   resource_group_name = var.resource_group_name

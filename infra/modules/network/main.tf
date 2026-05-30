@@ -31,6 +31,18 @@ resource "azurerm_subnet_network_security_group_association" "pe" {
   network_security_group_id = azurerm_network_security_group.private_endpoints.id
 }
 
+resource "azurerm_network_security_group" "app" {
+  name                = "${var.name_prefix}-app-nsg"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+  tags                = var.tags
+}
+
+resource "azurerm_subnet_network_security_group_association" "app" {
+  subnet_id                 = azurerm_subnet.app.id
+  network_security_group_id = azurerm_network_security_group.app.id
+}
+
 # Reserved for App Service / Container Apps integration.
 resource "azurerm_subnet" "app" {
   name                 = "snet-app"
@@ -84,6 +96,20 @@ resource "azurerm_private_dns_zone_virtual_network_link" "kv" {
 resource "azurerm_monitor_diagnostic_setting" "nsg" {
   name                       = "to-law"
   target_resource_id         = azurerm_network_security_group.private_endpoints.id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
+
+  enabled_log {
+    category = "NetworkSecurityGroupEvent"
+  }
+
+  enabled_log {
+    category = "NetworkSecurityGroupRuleCounter"
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "nsg_app" {
+  name                       = "to-law"
+  target_resource_id         = azurerm_network_security_group.app.id
   log_analytics_workspace_id = var.log_analytics_workspace_id
 
   enabled_log {
