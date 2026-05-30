@@ -1,0 +1,55 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# TechCart — Gitleaks configuration
+# Extends the built-in ruleset with Azure-specific patterns relevant to the
+# Blob Storage security model (SAS tokens, connection strings, account keys).
+# ─────────────────────────────────────────────────────────────────────────────
+title = "TechCart Gitleaks Rules"
+
+[extend]
+useDefault = true
+
+# ── Custom rules ─────────────────────────────────────────────────────────────
+
+[[rules]]
+id = "azure-storage-account-key"
+description = "Azure Storage account key (88-char base64) — must never leave Key Vault."
+regex = '''(?i)(accountkey|account_key)\s*[:=]\s*["']?[A-Za-z0-9+/]{86}==["']?'''
+tags = ["azure", "key", "critical"]
+
+[[rules]]
+id = "azure-storage-connection-string"
+description = "Azure Storage connection string containing AccountKey."
+regex = '''DefaultEndpointsProtocol=https;AccountName=[a-z0-9]+;AccountKey=[A-Za-z0-9+/=]{20,}'''
+tags = ["azure", "connection-string", "critical"]
+
+[[rules]]
+id = "azure-sas-token"
+description = "Azure SAS token signature (sig= parameter) committed to source."
+regex = '''[?&]sig=[A-Za-z0-9%]{40,}'''
+tags = ["azure", "sas", "high"]
+
+[[rules]]
+id = "azure-shared-access-signature-full"
+description = "Full Azure SAS URL — short-lived but should never be in git."
+regex = '''https://[a-z0-9]+\.blob\.core\.windows\.net/[^\s"']+\?[^\s"']*sig=[A-Za-z0-9%]+'''
+tags = ["azure", "sas", "high"]
+
+[[rules]]
+id = "azure-tenant-id-leak"
+description = "Azure AD tenant ID alongside a client secret — credential pair."
+regex = '''(?i)(tenant[_-]?id|client[_-]?secret)["'\s:=]+[a-f0-9-]{36}'''
+tags = ["azure", "aad", "high"]
+
+# ── Allowlist (avoid false positives in tests) ───────────────────────────────
+
+[allowlist]
+description = "Test fixtures and obvious dummies"
+paths = [
+  '''tests/.*''',
+]
+regexes = [
+  '''FAKESIG''',
+  '''FAKE''',
+  '''dummy''',
+  '''example\.com''',
+]

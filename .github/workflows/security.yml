@@ -1,0 +1,268 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# TechCart — Security Gates (DevSecOps)
+# SAST · dependency scan · secrets scan · CodeQL
+# Build fails on HIGH / CRITICAL findings (shift-left).
+# ─────────────────────────────────────────────────────────────────────────────
+name: Security
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    # Weekly full sweep — catches newly disclosed CVEs in pinned deps.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+  security-events: write # required for SARIF upload to GitHub Security tab
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── SAST: Bandit ──────────────────────────────────────────────────────────
+  bandit:
+    name: SAST — Bandit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install Bandit
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run Bandit — produce SARIF (non-failing)
+        # Bandit exits non-zero on findings; we capture the SARIF first,
+        # upload it unconditionally, then re-run with --exit-zero=false in
+        # a separate step to actually fail the job. This guarantees the
+        # Security tab is always populated, even on failure.
+        run: |
+          bandit -c pyproject.toml -r api services middleware config \
+                 --severity-level high --confidence-level medium \
+                 -f sarif -o bandit.sarif --exit-zero
+
+      - name: Upload Bandit SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
+
+      - name: Bandit — fail job on HIGH+ findings
+        run: |
+          bandit -c pyproject.toml -r api services middleware config \
+                 --severity-level high --confidence-level medium
+
+  # ── SAST: Semgrep ─────────────────────────────────────────────────────────
+  semgrep:
+    name: SAST — Semgrep
+    runs-on: ubuntu-latest
+    container:
+      # Pinned per supply-chain hygiene; bumped by Dependabot (docker ecosystem).
+      image: semgrep/semgrep:1.164.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep — produce SARIF (non-failing)
+        run: |
+          semgrep scan \
+            --config p/python \
+            --config p/security-audit \
+            --config p/secrets \
+            --config p/owasp-top-ten \
+            --sarif --output semgrep.sarif \
+            --severity ERROR --severity WARNING \
+            --error=false
+
+      - name: Semgrep — fail job on findings
+        run: |
+          semgrep scan \
+            --config p/python \
+            --config p/security-audit \
+            --config p/secrets \
+            --config p/owasp-top-ten \
+            --severity ERROR --error
+
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  # ── SCA: pip-audit ────────────────────────────────────────────────────────
+  pip-audit:
+    name: SCA — pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: pip install pip-audit==2.7.3
+
+      - name: Audit runtime dependencies (fail on any CVE)
+        run: pip-audit -r requirements.txt --strict --disable-pip
+
+      - name: Audit dev dependencies (warn only)
+        if: always()
+        run: pip-audit -r requirements-dev.txt --disable-pip || true
+
+  # ── Secrets: Gitleaks ─────────────────────────────────────────────────────
+  gitleaks:
+    name: Secrets — Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for accurate scan
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+  # ── SAST: GitHub CodeQL ───────────────────────────────────────────────────
+  codeql:
+    name: SAST — CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python
+          queries: security-extended,security-and-quality
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: codeql
+
+  # ── Trivy: filesystem vuln + misconfig + secret scan ─────────────────────
+  # Scans the repo tree for vulnerable dependencies, misconfigured IaC
+  # (Dockerfile, Terraform, Bicep, K8s, CloudFormation), and leaked secrets.
+  # Works without a built container; will also catch Dockerfile issues once
+  # one is added.
+  trivy-fs:
+    name: Trivy — filesystem & IaC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-fs.sarif
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+  # ── Trivy: container image scan (only if a Dockerfile exists) ─────────────
+  trivy-image:
+    name: Trivy — container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for Dockerfile
+        id: check
+        run: |
+          if [ -f Dockerfile ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Dockerfile found — skipping container image scan."
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.found == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (load only, no push)
+        if: steps.check.outputs.found == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: techcart:ci-${{ github.sha }}
+
+      - name: Scan image with Trivy
+        if: steps.check.outputs.found == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: techcart:ci-${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image.sarif
+
+      - name: Upload Trivy image SARIF
+        # `always()` must be leftmost — otherwise the implicit success() guard
+        # skips this step exactly when a Trivy failure makes the upload most useful.
+        if: always() && steps.check.outputs.found == 'true'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+  # ── Checkov: IaC policy-as-code (Terraform, Bicep, ARM, K8s, etc.) ───────
+  checkov:
+    name: IaC — Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform,bicep,arm,kubernetes,dockerfile,github_actions,secrets
+          soft_fail: false # fail on HIGH+ misconfigurations
+          output_format: sarif
+          output_file_path: checkov.sarif
+          skip_check: "" # populate with check IDs to suppress, e.g. CKV_AWS_20
+          quiet: true
+
+      - name: Upload Checkov SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov.sarif
+          category: checkov

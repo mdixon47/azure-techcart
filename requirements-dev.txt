@@ -1,0 +1,21 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# TechCart — Development & DevSecOps tooling
+# Pinned for reproducible CI builds. Bumped automatically via Dependabot.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Test
+pytest==8.2.2
+pytest-mock==3.14.0
+pytest-cov==5.0.0
+
+# Lint / format
+ruff==0.6.9
+
+# Security — SAST
+bandit[toml]==1.7.9
+
+# Security — SCA (CVE scanning)
+pip-audit==2.7.3
+
+# Security — pre-commit framework
+pre-commit==3.8.0

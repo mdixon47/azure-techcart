@@ -1,0 +1,76 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# TechCart — Tool configuration
+# Centralises Ruff, Bandit, pytest, and coverage settings.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [".venv", "venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "B",    # flake8-bugbear
+  "S",    # flake8-bandit (security)
+  "UP",   # pyupgrade
+  "C4",   # flake8-comprehensions
+  "SIM",  # flake8-simplify
+]
+ignore = [
+  "E501",  # line-length handled by formatter
+  "S101",  # assert use is fine in tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S", "B"]   # relax security/bugbear rules in test code
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ── Bandit ──────────────────────────────────────────────────────────────────
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "venv", "build", "dist"]
+skips = [
+  "B101",  # assert_used — fine in tests
+]
+
+[tool.bandit.assert_used]
+skips = ["**/test_*.py", "**/*_test.py"]
+
+# ── pytest ──────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = [
+  "-ra",
+  "--strict-markers",
+  "--strict-config",
+]
+filterwarnings = [
+  "error",
+  "ignore::DeprecationWarning:azure.*",
+]
+
+# ── Coverage ────────────────────────────────────────────────────────────────
+[tool.coverage.run]
+branch = true
+source = ["api", "services", "middleware", "config"]
+omit = ["tests/*", "scripts/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+# Baseline matches current state (~42%). Ratchet up as untested modules
+# (api, middleware, rbac_config) gain test coverage.
+fail_under = 40
+exclude_lines = [
+  "pragma: no cover",
+  "raise NotImplementedError",
+  "if __name__ == .__main__.:",
+]
