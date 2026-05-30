@@ -15,7 +15,7 @@ ruff==0.6.9
 bandit[toml]==1.7.9
 
 # Security — SCA (CVE scanning)
-pip-audit==2.7.3
+pip-audit==2.10.0
 
 # Security — pre-commit framework
 pre-commit==3.8.0
