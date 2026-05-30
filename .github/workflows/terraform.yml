@@ -1,0 +1,315 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# TechCart — Terraform CI/CD
+#
+# Triggers
+#   push main     → plan dev  then auto-apply prod (after Environment approval)
+#   push develop  → plan then auto-apply dev
+#   pull_request  → plan only, posted as PR comment
+#   workflow_dispatch → plan | apply | destroy on any environment (manual)
+#
+# Required secrets (repo-level or per-environment):
+#   AZURE_CLIENT_ID             Federated credential client ID (OIDC)
+#   AZURE_TENANT_ID             Azure AD tenant ID
+#   AZURE_SUBSCRIPTION_ID       Target subscription ID
+#   TF_BACKEND_RESOURCE_GROUP   Resource group that owns the state storage account
+#   TF_BACKEND_STORAGE_ACCOUNT  Storage account name for Terraform state blobs
+#   TF_BACKEND_CONTAINER        Blob container name  (e.g. tfstate)
+#
+# Required GitHub Environments (Settings → Environments):
+#   dev              No required reviewers (auto-applies on develop push)
+#   prod             Required reviewers for apply gate
+#   prod-destroy     Required reviewers + extra gate for destroy
+#   dev-destroy      Required reviewers for destroy
+# ─────────────────────────────────────────────────────────────────────────────
+name: Terraform
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ['infra/**']
+  pull_request:
+    branches: [main, develop]
+    paths: ['infra/**']
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Terraform action'
+        required: true
+        type: choice
+        options: [plan, apply, destroy]
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options: [dev, prod]
+      confirm_destroy:
+        description: 'Type "destroy" to confirm (destroy action only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  id-token: write      # OIDC federated token for Azure
+  pull-requests: write # Post plan output as PR comment
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  # Cancel only on PRs — never interrupt an in-progress apply/destroy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_VERSION:     '1.10.5'
+  TF_WORKING_DIR: infra
+
+jobs:
+  # ── Resolve target environment and action ─────────────────────────────────
+  setup:
+    name: Setup
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.resolve.outputs.environment }}
+      action:      ${{ steps.resolve.outputs.action }}
+      varfile:     ${{ steps.resolve.outputs.varfile }}
+    steps:
+      - name: Resolve environment and action
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ENV="${{ inputs.environment }}"
+            ACTION="${{ inputs.action }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.base_ref }}"
+            [ "$BASE" = "main" ] && ENV="prod" || ENV="dev"
+            ACTION="plan"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            ENV="prod"
+            ACTION="apply"
+          else
+            ENV="dev"
+            ACTION="apply"
+          fi
+          echo "environment=$ENV"                       >> "$GITHUB_OUTPUT"
+          echo "action=$ACTION"                         >> "$GITHUB_OUTPUT"
+          echo "varfile=environments/${ENV}.tfvars"     >> "$GITHUB_OUTPUT"
+
+  # ── Format check + validate (no cloud auth needed) ────────────────────────
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (local backend — no creds needed)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -backend=false
+
+      - name: terraform validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+  # ── Plan ─────────────────────────────────────────────────────────────────
+  plan:
+    name: Plan (${{ needs.setup.outputs.environment }})
+    needs: [setup, validate]
+    # Skip for destroy — plan -destroy is handled inside the destroy job.
+    if: needs.setup.outputs.action == 'plan' || needs.setup.outputs.action == 'apply'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.setup.outputs.environment }}
+    env:
+      ARM_CLIENT_ID:       ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID:       ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC:        'true'
+      TF_VAR_use_oidc:     'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - uses: azure/login@v2
+        with:
+          client-id:       ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id:       ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_BACKEND_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_BACKEND_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_BACKEND_CONTAINER }}" \
+            -backend-config="key=${{ needs.setup.outputs.environment }}/techcart.tfstate"
+
+      - name: terraform plan
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -o pipefail
+          terraform plan \
+            -var-file="${{ needs.setup.outputs.varfile }}" \
+            -out=tfplan.binary \
+            -no-color \
+            2>&1 | tee plan.txt
+
+      - name: Post plan to PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs   = require('fs');
+            const raw  = fs.readFileSync('${{ env.TF_WORKING_DIR }}/plan.txt', 'utf8');
+            const plan = raw.length > 60000
+              ? '...(output truncated — showing last 60 000 chars)\n' + raw.slice(-60000)
+              : raw;
+
+            const body = [
+              '## Terraform Plan — `${{ needs.setup.outputs.environment }}`',
+              '',
+              '<details><summary>Show plan output</summary>',
+              '',
+              '```',
+              plan,
+              '```',
+              '',
+              '</details>',
+              '',
+              `*Triggered by @${{ github.actor }} · \`${{ github.head_ref }}\` → \`${{ github.base_ref }}\`*`,
+            ].join('\n');
+
+            // Replace any previous plan comment to keep the PR clean.
+            const { data: comments } = await github.rest.issues.listComments({
+              owner:        context.repo.owner,
+              repo:         context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            for (const c of comments) {
+              if (c.user.type === 'Bot' && c.body.startsWith('## Terraform Plan')) {
+                await github.rest.issues.deleteComment({
+                  owner:      context.repo.owner,
+                  repo:       context.repo.repo,
+                  comment_id: c.id,
+                });
+              }
+            }
+            await github.rest.issues.createComment({
+              owner:        context.repo.owner,
+              repo:         context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ needs.setup.outputs.environment }}-${{ github.sha }}
+          path: ${{ env.TF_WORKING_DIR }}/tfplan.binary
+          retention-days: 3
+
+  # ── Apply ─────────────────────────────────────────────────────────────────
+  apply:
+    name: Apply (${{ needs.setup.outputs.environment }})
+    needs: [setup, plan]
+    if: needs.setup.outputs.action == 'apply'
+    runs-on: ubuntu-latest
+    # For prod, configure required reviewers on this GitHub Environment.
+    environment: ${{ needs.setup.outputs.environment }}
+    env:
+      ARM_CLIENT_ID:       ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID:       ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC:        'true'
+      TF_VAR_use_oidc:     'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - uses: azure/login@v2
+        with:
+          client-id:       ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id:       ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_BACKEND_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_BACKEND_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_BACKEND_CONTAINER }}" \
+            -backend-config="key=${{ needs.setup.outputs.environment }}/techcart.tfstate"
+
+      - name: Download plan artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ needs.setup.outputs.environment }}-${{ github.sha }}
+          path: ${{ env.TF_WORKING_DIR }}
+
+      - name: terraform apply
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan.binary
+
+  # ── Destroy (manual workflow_dispatch only) ───────────────────────────────
+  destroy:
+    name: Destroy (${{ needs.setup.outputs.environment }})
+    needs: [setup, validate]
+    # Double gate: action must be destroy AND the caller must type "destroy".
+    if: |
+      needs.setup.outputs.action == 'destroy' &&
+      inputs.confirm_destroy == 'destroy'
+    runs-on: ubuntu-latest
+    # Separate *-destroy environments enforce an additional approval step.
+    environment: ${{ needs.setup.outputs.environment }}-destroy
+    env:
+      ARM_CLIENT_ID:       ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID:       ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC:        'true'
+      TF_VAR_use_oidc:     'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - uses: azure/login@v2
+        with:
+          client-id:       ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id:       ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ secrets.TF_BACKEND_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_BACKEND_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TF_BACKEND_CONTAINER }}" \
+            -backend-config="key=${{ needs.setup.outputs.environment }}/techcart.tfstate"
+
+      - name: terraform plan -destroy
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          set -o pipefail
+          terraform plan -destroy \
+            -var-file="${{ needs.setup.outputs.varfile }}" \
+            -out=tfplan-destroy.binary \
+            -no-color \
+            2>&1 | tee destroy-plan.txt
+
+      - name: terraform destroy
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan-destroy.binary
