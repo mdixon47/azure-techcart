@@ -87,15 +87,15 @@ def _make_blob_metadata(name: str = "img.jpg", container: str = "assets") -> Blo
 class TestAnonymousAccessBlocked:
     def test_config_has_no_public_access(self, config):
         """StorageConfig must not set a public access level."""
-        assert (
-            config.default_public_access is None
-        ), "default_public_access must be None to disable anonymous blob reads."
+        assert config.default_public_access is None, (
+            "default_public_access must be None to disable anonymous blob reads."
+        )
 
     def test_config_disallows_shared_key(self, config):
         """Shared-key access must be disabled; forces AAD / delegation SAS."""
-        assert (
-            config.allow_shared_key_access is False
-        ), "allow_shared_key_access must be False to prevent key-based auth."
+        assert config.allow_shared_key_access is False, (
+            "allow_shared_key_access must be False to prevent key-based auth."
+        )
 
     def test_get_download_url_requires_blob_to_exist(self, mock_blob_service, mock_sas_service):
         """get_download_url must raise FileNotFoundError if blob is absent."""

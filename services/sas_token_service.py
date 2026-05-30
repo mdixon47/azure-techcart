@@ -141,8 +141,7 @@ class SasTokenService:
             raise ValueError("SAS token expiry must be at least 1 hour.")
         if hours > self._config.sas_max_expiry_hours:
             raise ValueError(
-                f"SAS token expiry {hours}h exceeds maximum "
-                f"{self._config.sas_max_expiry_hours}h."
+                f"SAS token expiry {hours}h exceeds maximum {self._config.sas_max_expiry_hours}h."
             )
         return hours
 
