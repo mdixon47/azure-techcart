@@ -9,6 +9,26 @@ Each entry links to the GitHub Actions run and lists the outcome and resources a
 
 ## Dev Environment
 
+### [DESTROY] Full teardown — 2026-05-31
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-05-31 |
+| **Time (UTC)** | 00:27:10 → 00:31:44 (4m 34s) |
+| **Trigger** | Manual — `workflow_dispatch` (`action=destroy`, `environment=dev`, `confirm_destroy=destroy`) |
+| **Operator** | @mdixon47 |
+| **Run** | [26698888978](https://github.com/mdixon47/techcart/actions/runs/26698888978) |
+| **Result** | ✅ Success |
+| **State key** | `dev/techcart.tfstate` in `tctfstate378c8f89` |
+
+**Changes:** `0 added · 0 changed · 34 destroyed`
+
+All 34 resources provisioned in the initial apply were removed, ending with deletion of `techcart-dev-rg`. The resource group deletion took ~51s as Azure drained remaining dependencies internally.
+
+**Issues encountered:** None.
+
+---
+
 ### [APPLY] Initial provisioning — 2026-05-31
 
 | Field | Value |
