@@ -290,6 +290,42 @@ Added `continue-on-error: true` directly to the `Perform CodeQL analysis` step. 
 
 ---
 
+## Issue #13 — Resources Remaining in Azure Console After Dev Destroy
+
+**Status:** Partially resolved  
+**Date:** 2026-05-31
+
+### Description
+After a confirmed `terraform destroy` on the `dev` environment (run [26698888978](https://github.com/mdixon47/techcart/actions/runs/26698888978), 34 resources destroyed), the Azure console still showed active resources across multiple resource groups.
+
+### Root Cause
+Three distinct causes, each independent:
+
+**1. Prod environment auto-deployed by push-to-main trigger**
+The `terraform.yml` workflow triggers `action=apply, environment=prod` on every push to `main` that touches `infra/**`. Multiple such pushes occurred after OIDC and secrets were configured (e.g. `fix(security)`, `chore(infra)` commits). Prod was silently deployed and was never explicitly destroyed — only `dev` was targeted by the destroy run.
+
+**2. Bootstrap state storage account is outside the Terraform stack**
+`tc-tfstate-rg` and `tctfstate378c8f89` are manually bootstrapped resources that Terraform uses to store state. They are intentionally not managed by the stack and persist across all apply/destroy cycles by design.
+
+**3. Soft-deleted Key Vault retained by Azure**
+`providers.tf` sets `purge_soft_delete_on_destroy = false`. When Terraform destroys the Key Vault, Azure moves it to a soft-delete holding state rather than permanently deleting it. The dev vault `techcart-dev-kv-bg5n` remains visible in the console until its scheduled purge date (2026-06-07, 7 days per dev tfvars).
+
+**Additional non-owned resources**
+- `tfstate-rg` — empty resource group from an earlier manual bootstrap attempt
+- `NetworkWatcherRG` — automatically created by Azure when any VNet is provisioned; not owned by this stack
+
+### Resolution
+
+| Resource | Action taken |
+|---|---|
+| `techcart-prod-rg` + 34 resources | Prod destroy triggered manually — run [26699132926](https://github.com/mdixon47/techcart/actions/runs/26699132926), 34 destroyed (see [events.md](events.md)) |
+| `techcart-dev-kv-bg5n` (soft-deleted) | Cannot purge — `purge_protection_enabled = true` blocks manual purge. Will auto-purge 2026-06-07 |
+| `tc-tfstate-rg` / `tctfstate378c8f89` | Retained — required for Terraform remote state |
+| `tfstate-rg` (empty) | Deleted via `az group delete --name tfstate-rg` |
+| `NetworkWatcherRG` | Retained — auto-created and managed by Azure, not in scope |
+
+---
+
 ## Open Items
 
 | # | Item | Blocker |

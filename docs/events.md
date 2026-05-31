@@ -85,7 +85,41 @@ All 34 resources provisioned in the initial apply were removed, ending with dele
 
 ## Prod Environment
 
-_No events yet._
+### [DESTROY] Full teardown — 2026-05-31
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-05-31 |
+| **Time (UTC)** | 00:40:33 → 00:44:53 (4m 20s) |
+| **Trigger** | Manual — `workflow_dispatch` (`action=destroy`, `environment=prod`, `confirm_destroy=destroy`) |
+| **Operator** | @mdixon47 |
+| **Run** | [26699132926](https://github.com/mdixon47/techcart/actions/runs/26699132926) |
+| **Result** | ✅ Success |
+| **State key** | `prod/techcart.tfstate` in `tctfstate378c8f89` |
+
+**Changes:** `0 added · 0 changed · 34 destroyed`
+
+Prod environment destroyed after it was found to have been silently auto-deployed by the push-to-main workflow trigger on `infra/**` changes. See [issues.md — Issue #13](issues.md#issue-13--resources-remaining-in-azure-console-after-dev-destroy).
+
+**Issues encountered:** See [Issue #13](issues.md#issue-13--resources-remaining-in-azure-console-after-dev-destroy) — prod was auto-deployed unexpectedly via push-to-main CI trigger.
+
+---
+
+### [APPLY] Auto-provisioned by push-to-main — 2026-05-30
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-05-30 |
+| **Trigger** | Automatic — push to `main` touching `infra/**` (multiple commits) |
+| **Operator** | CI / @mdixon47 |
+| **Result** | ✅ Success (unintended) |
+| **State key** | `prod/techcart.tfstate` in `tctfstate378c8f89` |
+
+**Changes:** `34 added · 0 changed · 0 destroyed`
+
+Prod was silently provisioned by the `terraform.yml` push-to-main trigger while iterating on infrastructure and security fixes. Discovered post-destroy of dev when Azure console still showed resources. See [Issue #13](issues.md#issue-13--resources-remaining-in-azure-console-after-dev-destroy).
+
+**Issues encountered:** See [Issue #13](issues.md#issue-13--resources-remaining-in-azure-console-after-dev-destroy).
 
 ---
 
