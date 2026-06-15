@@ -1,5 +1,5 @@
 # Runtime dependencies only. Dev/test/security tooling lives in requirements-dev.txt.
-azure-storage-blob==12.29.0
+azure-storage-blob==12.30.0
 azure-identity==1.25.3
 azure-mgmt-storage==21.2.1
 azure-mgmt-authorization==4.0.0
