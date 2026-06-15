@@ -16,7 +16,7 @@ bandit[toml]==1.9.4
 bandit-sarif-formatter==1.1.1
 
 # Security — SCA (CVE scanning)
-pip-audit==2.10.0
+pip-audit==2.10.1
 
 # Security — pre-commit framework
 pre-commit==3.8.0
