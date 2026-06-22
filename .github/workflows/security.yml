@@ -29,7 +29,7 @@ jobs:
     name: SAST — Bandit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v6
         with:
@@ -73,7 +73,7 @@ jobs:
       # Pinned per supply-chain hygiene; bumped by Dependabot (docker ecosystem).
       image: semgrep/semgrep:1.164.0
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Run Semgrep — produce SARIF (non-failing)
         # continue-on-error: Semgrep 1.x exits 2 (internal error) when cloud
@@ -113,7 +113,7 @@ jobs:
     name: SCA — pip-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v6
         with:
@@ -134,7 +134,7 @@ jobs:
     name: Secrets — Gitleaks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # full history for accurate scan
 
@@ -154,7 +154,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -180,7 +180,7 @@ jobs:
     name: Trivy — filesystem & IaC
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Run Trivy filesystem scan (table — security gate)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -219,7 +219,7 @@ jobs:
     name: Trivy — container image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Check for Dockerfile
         id: check
@@ -269,7 +269,7 @@ jobs:
     name: IaC — Checkov
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v6
         with:
